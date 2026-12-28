@@ -20,6 +20,19 @@ export interface FormattedPhone {
 
 const onlyDigits = (text: string) => text.replace(/\D/g, "");
 
+/** E.164 allows at most 15 digits, dial code included. */
+export const MAX_INTERNATIONAL_DIGITS = 15;
+
+/**
+ * Digits after the international prefix ("+44 74" or "0044 74" -> "4474"), or
+ * `null` when the text is a national number.
+ */
+export const getInternationalDigits = (text: string): string | null => {
+  const digits = onlyDigits(text);
+  if (text.trim().startsWith("+")) return digits;
+  return digits.startsWith("00") ? digits.slice(2) : null;
+};
+
 export const formatPhoneNumber = (digits: string, code: CountryCodes, dialCode: string): FormattedPhone => {
   if (!digits) return { formattedPhone: "", nationalNumber: "", e164: "", isValid: false, numberType: undefined };
   const parsed = parsePhoneNumberFromString(digits, code);
@@ -44,11 +57,12 @@ export const formatPhoneInput = (
 ): FormattedPhone | null => {
   let digits = onlyDigits(text);
 
-  // Pasted or autofilled international number: detect the country from it.
-  if (text.trim().startsWith("+")) {
+  // International number: detect the country from it.
+  const international = getInternationalDigits(text);
+  if (international !== null) {
     // `getNationalNumber` exists at runtime but is missing from the "max" typings.
     const asYouType = new AsYouType() as AsYouType & { getNationalNumber(): string };
-    asYouType.input(text);
+    asYouType.input(`+${international}`);
     const detected = asYouType.getCountry();
     if (detected) {
       return {
@@ -59,7 +73,7 @@ export const formatPhoneInput = (
     // Too short to detect a country ("+12"): the dial code is still not part of
     // the national number.
     const dialDigits = onlyDigits(dialCode);
-    if (digits.startsWith(dialDigits)) digits = digits.slice(dialDigits.length);
+    if (international.startsWith(dialDigits)) digits = international.slice(dialDigits.length);
   }
 
   // Deleting a formatting character ("(", ")", "-", " ") would leave the digits

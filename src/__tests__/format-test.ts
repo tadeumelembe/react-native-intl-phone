@@ -29,6 +29,13 @@ describe("formatPhoneInput", () => {
     expect(result?.e164).toBe("+447400123456");
   });
 
+  it("accepts 00 as the international prefix", () => {
+    expect(formatPhoneInput("0044 7400 123456", "US", "+1")).toMatchObject({
+      detectedCountry: "GB",
+      e164: "+447400123456",
+    });
+  });
+
   it("validates digits, not just length (max metadata)", () => {
     // Right length for Mozambique, but 81 is not an assigned prefix ("min" metadata says valid).
     expect(formatPhoneInput("811234567", "MZ", "+258")?.isValid).toBe(false);

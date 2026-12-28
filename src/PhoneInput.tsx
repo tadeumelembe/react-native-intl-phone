@@ -27,7 +27,13 @@ import {
   FOCUSED_BORDER_COLOR,
 } from "./utils/constants";
 import { filterCountries, findCountry, getCountries } from "./utils/countries";
-import { formatPhoneInput, formatPhoneNumber, parseInitialValue } from "./utils/format";
+import {
+  formatPhoneInput,
+  formatPhoneNumber,
+  getInternationalDigits,
+  MAX_INTERNATIONAL_DIGITS,
+  parseInitialValue,
+} from "./utils/format";
 
 const resolveCountry = (code: CountryCodes | undefined, locale: PhoneInputProps["locale"]) =>
   findCountry(code, locale) ?? findCountry(DEFAULT_COUNTRY_CODE, locale)!;
@@ -97,6 +103,9 @@ const PhoneInput = forwardRef<TextInput, PhoneInputProps>(
         parseInitialValue(defaultValue ?? value, selectedCountry.code, selectedCountry.dial_code)
           .nationalNumber
     );
+    // International number being typed ("+4474"), shown as is until its country
+    // is known. Countries sharing a dial code may need every digit for that.
+    const [internationalDraft, setInternationalDraft] = useState<string | null>(null);
     const [showDropdown, setShowDropdown] = useState(false);
     const [isFocused, setIsFocused] = useState(false);
     const [inputHeight, setInputHeight] = useState(DEFAULT_INPUT_HEIGHT);
@@ -141,6 +150,7 @@ const PhoneInput = forwardRef<TextInput, PhoneInputProps>(
         return;
       }
       const parsed = parseInitialValue(value, selectedCountry.code, selectedCountry.dial_code);
+      setInternationalDraft(null);
       setNationalNumber(parsed.nationalNumber);
       if (parsed.detectedCountry && parsed.detectedCountry !== selectedCountry.code) {
         const detected = findCountry(parsed.detectedCountry, locale);
@@ -148,6 +158,9 @@ const PhoneInput = forwardRef<TextInput, PhoneInputProps>(
       }
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [value]);
+
+    // Choosing a country replaces an unfinished international number.
+    useEffect(() => setInternationalDraft(null), [selectedCountry.code]);
 
     // Notify on every change of number or country, but not on mount.
     const isMounted = useRef(false);
@@ -177,7 +190,15 @@ const PhoneInput = forwardRef<TextInput, PhoneInputProps>(
         selectedCountry.dial_code,
         phone.formattedPhone
       );
+      const international = getInternationalDigits(text);
+      if (international !== null && !result?.detectedCountry) {
+        if (international.length > MAX_INTERNATIONAL_DIGITS) return;
+        setInternationalDraft(`${text.trim().startsWith("+") ? "+" : "00"}${international}`);
+        setNationalNumber("");
+        return;
+      }
       if (!result) return;
+      setInternationalDraft(null);
       if (result.detectedCountry && result.detectedCountry !== selectedCountry.code) {
         const detected = findCountry(result.detectedCountry, locale);
         if (detected) changeCountry(detected);
@@ -262,7 +283,7 @@ const PhoneInput = forwardRef<TextInput, PhoneInputProps>(
           </Pressable>
 
           <View style={styles.inputContainer}>
-            {showCode && (
+            {showCode && internationalDraft === null && (
               <Text style={dialCodeTextStyle}>{selectedCountry.dial_code}</Text>
             )}
             <TextInput
@@ -276,7 +297,7 @@ const PhoneInput = forwardRef<TextInput, PhoneInputProps>(
               onChangeText={handleChangeText}
               onFocus={handleFocus}
               onBlur={handleBlur}
-              value={phone.formattedPhone}
+              value={internationalDraft ?? phone.formattedPhone}
             />
           </View>
         </View>
