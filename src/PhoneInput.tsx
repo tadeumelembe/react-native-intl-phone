@@ -124,9 +124,22 @@ const PhoneInput = forwardRef<TextInput, PhoneInputProps>(
       [countryCode, onChangeCountry]
     );
 
+    const lastEmitted = useRef<onChangeItem | null>(null);
+
     // Sync the controlled value. Accepts national digits, formatted or E.164.
     useEffect(() => {
       if (value === undefined) return;
+      // The parent is passing back what onChange just reported. Parsing it again
+      // could change it, since a partial E.164 number is ambiguous.
+      const emitted = lastEmitted.current;
+      if (
+        emitted &&
+        (value === emitted.e164 ||
+          value === emitted.nationalNumber ||
+          value === emitted.formattedPhone)
+      ) {
+        return;
+      }
       const parsed = parseInitialValue(value, selectedCountry.code, selectedCountry.dial_code);
       setNationalNumber(parsed.nationalNumber);
       if (parsed.detectedCountry && parsed.detectedCountry !== selectedCountry.code) {
@@ -151,6 +164,7 @@ const PhoneInput = forwardRef<TextInput, PhoneInputProps>(
         isValid: phone.isValid,
         numberType: phone.numberType,
       };
+      lastEmitted.current = item;
       onChange?.(item);
       onChangeValue?.(phone.formattedPhone);
       // eslint-disable-next-line react-hooks/exhaustive-deps

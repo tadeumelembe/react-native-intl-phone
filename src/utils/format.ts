@@ -42,6 +42,8 @@ export const formatPhoneInput = (
   dialCode: string,
   previousFormatted = ""
 ): FormattedPhone | null => {
+  let digits = onlyDigits(text);
+
   // Pasted or autofilled international number: detect the country from it.
   if (text.trim().startsWith("+")) {
     // `getNationalNumber` exists at runtime but is missing from the "max" typings.
@@ -54,9 +56,11 @@ export const formatPhoneInput = (
         detectedCountry: detected,
       };
     }
+    // Too short to detect a country ("+12"): the dial code is still not part of
+    // the national number.
+    const dialDigits = onlyDigits(dialCode);
+    if (digits.startsWith(dialDigits)) digits = digits.slice(dialDigits.length);
   }
-
-  let digits = onlyDigits(text);
 
   // Deleting a formatting character ("(", ")", "-", " ") would leave the digits
   // unchanged and the formatter would add it right back, so remove a digit instead.
