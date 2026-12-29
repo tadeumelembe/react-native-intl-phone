@@ -3,6 +3,7 @@ import { TextInput } from "react-native";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import PhoneInput from "../PhoneInput";
 import type { onChangeItem, PhoneInputProps } from "../types";
+import { getCountries } from "../utils/countries";
 
 type ValueKey = "e164" | "nationalNumber" | "formattedPhone";
 
@@ -18,10 +19,6 @@ const getInput = (renderer: ReactTestRenderer) => renderer.root.findByType(TextI
 
 const changeText = (renderer: ReactTestRenderer, text: string) =>
   act(() => getInput(renderer).props.onChangeText(text));
-
-const typeText = (renderer: ReactTestRenderer, text: string) => {
-  for (const char of text) changeText(renderer, getInput(renderer).props.value + char);
-};
 
 const setup = (valueKey: ValueKey, props: PhoneInputProps = {}) => {
   const onChange = jest.fn<void, [onChangeItem]>();
@@ -98,59 +95,57 @@ describe("controlled value", () => {
   });
 });
 
-describe("typing an international number", () => {
-  it.each([
-    ["+447400123456", "GB", "+447400123456"],
-    ["00447400123456", "GB", "+447400123456"],
-    ["+12015550123", "US", "+12015550123"],
-    ["+18765551234", "JM", "+18765551234"],
-    ["+258841234567", "MZ", "+258841234567"],
-  ])("detects the country of %s", (typed, code, e164) => {
-    const { renderer, onChange } = setup("e164", { defaultCode: "PT" });
-    typeText(renderer, typed);
-    expect(onChange.mock.lastCall?.[0]).toMatchObject({ code, e164, isValid: true });
-    expect(getInput(renderer).props.value).not.toMatch(/^(\+|00)/);
-  });
+describe("numbers with +", () => {
+  const typeText = (renderer: ReactTestRenderer, text: string) => {
+    for (const char of text) changeText(renderer, getInput(renderer).props.value + char);
+  };
 
-  it("shows the raw number, without the dial code label, until the country is known", () => {
+  it("ignores a typed +", () => {
     const { renderer, onChange } = setup("e164");
-    const labels = () => renderer.root.findAll((node) => node.props.children === "+1").length;
-    expect(labels()).toBeGreaterThan(0);
-    typeText(renderer, "+447");
-    expect(getInput(renderer).props.value).toBe("+447");
-    expect(labels()).toBe(0);
-    expect(onChange).not.toHaveBeenCalled();
-  });
-
-  it("can be deleted back to an empty field", () => {
-    const { renderer } = setup("e164");
-    typeText(renderer, "+4");
     changeText(renderer, "+");
-    expect(getInput(renderer).props.value).toBe("+");
-    changeText(renderer, "");
+    expect(getInput(renderer).props.value).toBe("");
+    expect(onChange).not.toHaveBeenCalled();
     typeText(renderer, "201");
+    changeText(renderer, "+(201)");
+    changeText(renderer, "(201)+");
     expect(getInput(renderer).props.value).toBe("(201)");
   });
 
-  it("clears the reported number when it is replaced by an unfinished one", () => {
+  it("ignores a + typed before digits that look like the dial code", () => {
+    const { renderer } = setup("e164", { defaultCode: "EG" });
+    typeText(renderer, "201");
+    const shown = getInput(renderer).props.value;
+    changeText(renderer, `+${shown}`);
+    expect(getInput(renderer).props.value).toBe(shown);
+  });
+
+  it("strips the selected dial code from a pasted number", () => {
     const { renderer, onChange } = setup("e164");
-    typeText(renderer, "2015550123");
-    changeText(renderer, "+44");
-    expect(getInput(renderer).props.value).toBe("+44");
-    expect(onChange.mock.lastCall?.[0]).toMatchObject({ e164: "", isValid: false });
+    changeText(renderer, "+12015550123");
+    changeText(renderer, "+12015550123");
+    expect(getInput(renderer).props.value).toBe("(201) 555-0123");
+    expect(onChange.mock.lastCall?.[0]).toMatchObject({ code: "US", e164: "+12015550123" });
   });
 
-  it("stops at the E.164 length limit", () => {
-    const { renderer } = setup("e164");
-    typeText(renderer, "+99999999999999999999");
-    expect(getInput(renderer).props.value).toBe("+999999999999999");
+  it("never changes the country, whatever the dial code", () => {
+    const others = getCountries().filter((country) => country.dial_code !== "+1");
+    for (const { dial_code } of others) {
+      const onChangeCountry = jest.fn();
+      const { renderer, onChange } = setup("e164", { onChangeCountry });
+      changeText(renderer, `${dial_code}123456`);
+      expect(getInput(renderer).props.value).toBe("");
+      typeText(renderer, `${dial_code}123`);
+      expect(onChangeCountry).not.toHaveBeenCalled();
+      for (const [item] of onChange.mock.calls) expect(item.code).toBe("US");
+      act(() => renderer.unmount());
+    }
   });
 
-  it("is discarded when a country is selected", () => {
-    const element = (countryCode: "US" | "PT") => <PhoneInput countryCode={countryCode} />;
-    const renderer = render(element("US"));
-    typeText(renderer, "+447");
-    act(() => renderer.update(element("PT")));
-    expect(getInput(renderer).props.value).toBe("");
+  it("does not switch between countries sharing the dial code", () => {
+    const onChangeCountry = jest.fn();
+    const { renderer, onChange } = setup("e164", { onChangeCountry });
+    changeText(renderer, "+1 876 555 1234");
+    expect(onChange.mock.lastCall?.[0]).toMatchObject({ code: "US", e164: "+18765551234" });
+    expect(onChangeCountry).not.toHaveBeenCalled();
   });
 });

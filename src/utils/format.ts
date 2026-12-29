@@ -20,17 +20,11 @@ export interface FormattedPhone {
 
 const onlyDigits = (text: string) => text.replace(/\D/g, "");
 
-/** E.164 allows at most 15 digits, dial code included. */
-export const MAX_INTERNATIONAL_DIGITS = 15;
-
-/**
- * Digits after the international prefix ("+44 74" or "0044 74" -> "4474"), or
- * `null` when the text is a national number.
- */
-export const getInternationalDigits = (text: string): string | null => {
+/** National digits of a "+..." number, or `null` when it has another dial code. */
+export const stripDialCode = (text: string, dialCode: string): string | null => {
   const digits = onlyDigits(text);
-  if (text.trim().startsWith("+")) return digits;
-  return digits.startsWith("00") ? digits.slice(2) : null;
+  const dialDigits = onlyDigits(dialCode);
+  return digits.startsWith(dialDigits) ? digits.slice(dialDigits.length) : null;
 };
 
 export const formatPhoneNumber = (digits: string, code: CountryCodes, dialCode: string): FormattedPhone => {
@@ -58,11 +52,10 @@ export const formatPhoneInput = (
   let digits = onlyDigits(text);
 
   // International number: detect the country from it.
-  const international = getInternationalDigits(text);
-  if (international !== null) {
+  if (text.trim().startsWith("+")) {
     // `getNationalNumber` exists at runtime but is missing from the "max" typings.
     const asYouType = new AsYouType() as AsYouType & { getNationalNumber(): string };
-    asYouType.input(`+${international}`);
+    asYouType.input(text);
     const detected = asYouType.getCountry();
     if (detected) {
       return {
@@ -72,8 +65,7 @@ export const formatPhoneInput = (
     }
     // Too short to detect a country ("+12"): the dial code is still not part of
     // the national number.
-    const dialDigits = onlyDigits(dialCode);
-    if (international.startsWith(dialDigits)) digits = international.slice(dialDigits.length);
+    digits = stripDialCode(text, dialCode) ?? digits;
   }
 
   // Deleting a formatting character ("(", ")", "-", " ") would leave the digits
