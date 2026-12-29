@@ -53,6 +53,8 @@ Any other [`TextInput` prop](https://reactnative.dev/docs/textinput#props) (`pla
 | `excludedCountries` | `CountryCodes[]` | | Hide these countries from the picker. |
 | `preferredCountries` | `CountryCodes[]` | | Pin these countries to the top of the picker, in the given order. |
 
+The input only takes national numbers; users change the country with the country button. A pasted or autofilled `+` number is accepted when it has the selected country's dial code and ignored otherwise.
+
 ### Callbacks
 
 | Prop | Type | Description |

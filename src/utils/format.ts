@@ -20,6 +20,13 @@ export interface FormattedPhone {
 
 const onlyDigits = (text: string) => text.replace(/\D/g, "");
 
+/** National digits of a "+..." number, or `null` when it has another dial code. */
+export const stripDialCode = (text: string, dialCode: string): string | null => {
+  const digits = onlyDigits(text);
+  const dialDigits = onlyDigits(dialCode);
+  return digits.startsWith(dialDigits) ? digits.slice(dialDigits.length) : null;
+};
+
 export const formatPhoneNumber = (digits: string, code: CountryCodes, dialCode: string): FormattedPhone => {
   if (!digits) return { formattedPhone: "", nationalNumber: "", e164: "", isValid: false, numberType: undefined };
   const parsed = parsePhoneNumberFromString(digits, code);
@@ -42,7 +49,9 @@ export const formatPhoneInput = (
   dialCode: string,
   previousFormatted = ""
 ): FormattedPhone | null => {
-  // Pasted or autofilled international number: detect the country from it.
+  let digits = onlyDigits(text);
+
+  // International number: detect the country from it.
   if (text.trim().startsWith("+")) {
     // `getNationalNumber` exists at runtime but is missing from the "max" typings.
     const asYouType = new AsYouType() as AsYouType & { getNationalNumber(): string };
@@ -54,9 +63,10 @@ export const formatPhoneInput = (
         detectedCountry: detected,
       };
     }
+    // Too short to detect a country ("+12"): the dial code is still not part of
+    // the national number.
+    digits = stripDialCode(text, dialCode) ?? digits;
   }
-
-  let digits = onlyDigits(text);
 
   // Deleting a formatting character ("(", ")", "-", " ") would leave the digits
   // unchanged and the formatter would add it right back, so remove a digit instead.
