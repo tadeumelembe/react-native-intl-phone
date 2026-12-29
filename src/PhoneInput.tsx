@@ -8,7 +8,6 @@ import {
 } from "react-native";
 import {
   forwardRef,
-  Fragment,
   useCallback,
   useEffect,
   useMemo,
@@ -28,7 +27,12 @@ import {
   FOCUSED_BORDER_COLOR,
 } from "./utils/constants";
 import { filterCountries, findCountry, getCountries } from "./utils/countries";
-import { formatPhoneInput, formatPhoneNumber, parseInitialValue } from "./utils/format";
+import {
+  formatPhoneInput,
+  formatPhoneNumber,
+  parseInitialValue,
+  stripDialCode,
+} from "./utils/format";
 
 const resolveCountry = (code: CountryCodes | undefined, locale: PhoneInputProps["locale"]) =>
   findCountry(code, locale) ?? findCountry(DEFAULT_COUNTRY_CODE, locale)!;
@@ -125,9 +129,22 @@ const PhoneInput = forwardRef<TextInput, PhoneInputProps>(
       [countryCode, onChangeCountry]
     );
 
+    const lastEmitted = useRef<onChangeItem | null>(null);
+
     // Sync the controlled value. Accepts national digits, formatted or E.164.
     useEffect(() => {
       if (value === undefined) return;
+      // The parent is passing back what onChange just reported. Parsing it again
+      // could change it, since a partial E.164 number is ambiguous.
+      const emitted = lastEmitted.current;
+      if (
+        emitted &&
+        (value === emitted.e164 ||
+          value === emitted.nationalNumber ||
+          value === emitted.formattedPhone)
+      ) {
+        return;
+      }
       const parsed = parseInitialValue(value, selectedCountry.code, selectedCountry.dial_code);
       setNationalNumber(parsed.nationalNumber);
       if (parsed.detectedCountry && parsed.detectedCountry !== selectedCountry.code) {
@@ -152,24 +169,32 @@ const PhoneInput = forwardRef<TextInput, PhoneInputProps>(
         isValid: phone.isValid,
         numberType: phone.numberType,
       };
+      lastEmitted.current = item;
       onChange?.(item);
       onChangeValue?.(phone.formattedPhone);
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [phone]);
 
+    // The input only takes national numbers and never changes the country.
     const handleChangeText = (text: string) => {
+      let input = text;
+      let previousFormatted = phone.formattedPhone;
+      if (text.trim().startsWith("+")) {
+        // A "+" typed before the current number.
+        if (text.replace(/\D/g, "") === nationalNumber) return;
+        // Pasted or autofilled: only usable with the selected dial code.
+        const national = stripDialCode(text, selectedCountry.dial_code);
+        if (!national) return;
+        input = national;
+        previousFormatted = "";
+      }
       const result = formatPhoneInput(
-        text,
+        input,
         selectedCountry.code,
         selectedCountry.dial_code,
-        phone.formattedPhone
+        previousFormatted
       );
-      if (!result) return;
-      if (result.detectedCountry && result.detectedCountry !== selectedCountry.code) {
-        const detected = findCountry(result.detectedCountry, locale);
-        if (detected) changeCountry(detected);
-      }
-      setNationalNumber(result.nationalNumber);
+      if (result) setNationalNumber(result.nationalNumber);
     };
 
     const handleSelectCountry = useCallback(

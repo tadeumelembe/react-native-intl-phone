@@ -61,6 +61,11 @@ describe("parseInitialValue", () => {
       detectedCountry: "US",
     });
   });
+
+  it("drops the dial code of an E.164 value too short to detect a country", () => {
+    expect(parseInitialValue("+12", "US", "+1")).toMatchObject({ nationalNumber: "2", e164: "+12" });
+    expect(parseInitialValue("+1", "US", "+1")).toMatchObject({ nationalNumber: "", e164: "" });
+  });
 });
 
 describe("countries", () => {
